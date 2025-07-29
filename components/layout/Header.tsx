@@ -1,4 +1,4 @@
-import React, { useState } from "react"; // Importar useState
+import React, { useState } from "react"; 
 import Link from "next/link";
 import Image from "next/image";
 
