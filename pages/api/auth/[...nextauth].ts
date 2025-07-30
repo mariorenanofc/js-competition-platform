@@ -1,11 +1,10 @@
+// pages/api/auth/[...nextauth].ts
 import NextAuth from "next-auth";
 import GoogleProvider, { GoogleProfile } from "next-auth/providers/google";
-import { adminDb } from "../../../lib/firebase-admin";
-import * as admin from "firebase-admin"; // Adicionado para acessar o namespace 'admin' para FieldValue
-// Mantenho as importações para referência de tipo, se necessário em outras partes.
-import { doc, getDoc, setDoc } from "firebase/firestore"; // Mantido para definição de tipo 'DocumentReference' e 'QuerySnapshot'
+import { adminDb } from "../../../lib/firebase-admin"; // Importação do Admin Firestore
+import * as admin from "firebase-admin"; // Para acessar admin.firestore.FieldValue
 
-// Custom type augmentation for NextAuth Session
+// Custom type augmentation for NextAuth Session (mantém a tipagem da sessão)
 declare module "next-auth" {
   interface Session {
     user: {
@@ -66,7 +65,6 @@ export default NextAuth({
               email: user.email,
               role: "student",
               totalPoints: 0,
-              // Correção aqui: Acessar FieldValue através do namespace admin.firestore
               createdAt: admin.firestore.FieldValue.serverTimestamp(),
               lastChallengeCompletedAt: null,
             });
@@ -117,9 +115,23 @@ export default NextAuth({
       }
       return token;
     },
+    // *** AJUSTE CHAVE PARA O REDIRECIONAMENTO ***
+    async redirect({ url, baseUrl }) {
+      // Se a URL original for a página de login, redirecione para o dashboard
+      if (url === `${baseUrl}/login` || url.startsWith(`${baseUrl}/login?`)) {
+        return `${baseUrl}/dashboard`;
+      }
+      // Se a URL original for o dashboard, mantenha o redirecionamento para o dashboard
+      if (url === `${baseUrl}/dashboard` || url.startsWith(`${baseUrl}/dashboard?`)) {
+        return `${baseUrl}/dashboard`;
+      }
+      // Para qualquer outra URL, se for uma URL segura dentro do seu domínio, redirecione para ela
+      // Caso contrário, redirecione para o dashboard como fallback
+      return url.startsWith(baseUrl) ? url : `${baseUrl}/dashboard`;
+    },
   },
   pages: {
-    signIn: "/login",
+    signIn: "/login", // Garante que a página de login customizada é usada
   },
   secret: process.env.NEXTAUTH_SECRET,
 });
