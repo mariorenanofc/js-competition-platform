@@ -134,4 +134,5 @@ export default NextAuth({
     signIn: "/login", // Garante que a página de login customizada é usada
   },
   secret: process.env.NEXTAUTH_SECRET,
+  debug:true,
 });
