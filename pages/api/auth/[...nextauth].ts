@@ -1,10 +1,9 @@
-// pages/api/auth/[...nextauth].ts
 import NextAuth from "next-auth";
 import GoogleProvider, { GoogleProfile } from "next-auth/providers/google";
-import { adminDb } from "../../../lib/firebase-admin"; // Importação do Admin Firestore
-import * as admin from "firebase-admin"; // Para acessar admin.firestore.FieldValue
+import { adminDb } from "../../../lib/firebase-admin";
+import * as admin from "firebase-admin";
 
-// Custom type augmentation for NextAuth Session (mantém a tipagem da sessão)
+// Custom type augmentation for NextAuth Session
 declare module "next-auth" {
   interface Session {
     user: {
@@ -14,6 +13,14 @@ declare module "next-auth" {
       image?: string;
       role: string;
     };
+  }
+}
+
+// Para adicionar 'role' e 'id' ao tipo Token do NextAuth
+declare module "next-auth/jwt" {
+  interface JWT {
+    id?: string;
+    role?: string;
   }
 }
 
@@ -91,48 +98,48 @@ export default NextAuth({
       }
       return false;
     },
-    async session({ session, token }) {
-      if (token.sub) {
-        session.user.id = token.sub as string;
-      } else {
-        console.error(
-          "Erro no callback session: 'token.sub' (user ID) é undefined."
-        );
-        session.user.id = session.user.id || "";
-      }
-
-      const userRef = adminDb.collection("users").doc(session.user.id);
-      const userSnap = await userRef.get();
-      if (userSnap.exists) {
-        session.user.role = userSnap.data()?.role;
-      }
-      return session;
-    },
-    async jwt({ token, user, account }) {
-      if (account) {
-        token.accessToken = account.access_token;
-        token.idToken = account.id_token;
+    // *** MUDANÇA CRUCIAL AQUI: jwt callback para adicionar 'role' ***
+    async jwt({ token, user }) {
+      // 'user' está disponível apenas na primeira vez que o JWT é criado (após signIn)
+      if (user) {
+        token.id = user.id; // Copia o ID do usuário para o token
+        // Busca a role do usuário no Firestore e adiciona ao token
+        const userRef = adminDb.collection("users").doc(user.id);
+        const userSnap = await userRef.get();
+        if (userSnap.exists) {
+          token.role = userSnap.data()?.role;
+        }
       }
       return token;
     },
-    // *** AJUSTE CHAVE PARA O REDIRECIONAMENTO ***
+    // *** MUDANÇA CRUCIAL AQUI: session callback para ler 'role' do token ***
+    async session({ session, token }) {
+      if (token.id) {
+        session.user.id = token.id as string;
+      } else if (token.sub) {
+        session.user.id = token.sub as string;
+      }
+      if (token.role) {
+        session.user.role = token.role as string;
+      }
+      return session;
+    },
     async redirect({ url, baseUrl }) {
-      // Se a URL original for a página de login, redirecione para o dashboard
       if (url === `${baseUrl}/login` || url.startsWith(`${baseUrl}/login?`)) {
         return `${baseUrl}/dashboard`;
       }
-      // Se a URL original for o dashboard, mantenha o redirecionamento para o dashboard
-      if (url === `${baseUrl}/dashboard` || url.startsWith(`${baseUrl}/dashboard?`)) {
+      if (
+        url === `${baseUrl}/dashboard` ||
+        url.startsWith(`${baseUrl}/dashboard?`)
+      ) {
         return `${baseUrl}/dashboard`;
       }
-      // Para qualquer outra URL, se for uma URL segura dentro do seu domínio, redirecione para ela
-      // Caso contrário, redirecione para o dashboard como fallback
       return url.startsWith(baseUrl) ? url : `${baseUrl}/dashboard`;
     },
   },
   pages: {
-    signIn: "/login", // Garante que a página de login customizada é usada
+    signIn: "/login",
   },
   secret: process.env.NEXTAUTH_SECRET,
-  debug:true,
+  debug: true,
 });

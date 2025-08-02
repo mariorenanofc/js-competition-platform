@@ -100,14 +100,17 @@ const ChallengeForm: React.FC = () => {
       setMessage('Título, descrição e pelo menos uma pergunta são obrigatórios para salvar.');
       return;
     }
-
+    
     // Validação básica para garantir que cada pergunta tem um correctAnswer e points
     const questionsValid = generatedQuestions.every(q => 
-      q.questionText && q.options && q.options.length > 1 && q.correctAnswer && q.points !== undefined
+      q.questionText && q.questionText.trim() !== '' && // Garante que não é apenas espaços
+      q.options && Array.isArray(q.options) && q.options.length === 4 && q.options.every(opt => typeof opt === 'string' && opt.trim() !== '') &&
+      q.correctAnswer && typeof q.correctAnswer === 'string' && q.correctAnswer.trim().length === 1 &&
+      q.points !== undefined && typeof q.points === 'number' && q.points > 0 // Garante que pontos é um número > 0
     );
 
     if (!questionsValid) {
-        setMessage('Por favor, revise todas as perguntas: texto, opções (mín 2), resposta correta e pontos são obrigatórios.');
+        setMessage('Por favor, revise todas as perguntas: texto, opções (4), resposta correta (letra) e pontos (>0) são obrigatórios.');
         return;
     }
 
@@ -115,7 +118,7 @@ const ChallengeForm: React.FC = () => {
     setMessage('Salvando desafio...');
 
     try {
-      const response = await fetch('/api/challenges', { // API para salvar desafio (criaremos depois)
+      const response = await fetch('/api/challenges', { // API para salvar desafio
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -123,19 +126,22 @@ const ChallengeForm: React.FC = () => {
           description: formData.description,
           type: formData.type,
           questions: generatedQuestions,
-          // releaseDate, dueDate, status serão definidos aqui ou em outros campos do formulário
-          // Por simplicidade agora, definiremos releaseDate e dueDate como hoje/amanhã
-          // e status como 'draft' por padrão na API.
+          // releaseDate, dueDate, status são definidos na API Route
         }),
       });
 
       const result = await response.json();
 
       if (response.ok) {
-        setMessage('Desafio salvo com sucesso!');
-        router.push('/tutor/challenges'); // Redireciona para a lista de desafios
+        setMessage(`Desafio "${formData.title}" salvo com sucesso!`);
+        // Opcional: Limpar formulário ou redirecionar
+        setFormData({ // Limpa o formulário após o sucesso
+            title: '', description: '', type: 'multiple_choice', questions: [], sourceFile: null
+        });
+        setGeneratedQuestions([]); // Limpa perguntas geradas
+        router.push('/tutor/challenges'); // Redireciona para a lista de desafios (futuramente)
       } else {
-        setMessage(`Erro ao salvar desafio: ${result.message || 'Ocorreu um erro.'}`);
+        setMessage(`Erro ao salvar desafio: ${result.message || 'Ocorreu um erro desconhecido.'}`);
         console.error('Erro detalhado ao salvar:', result);
       }
     } catch (error) {
