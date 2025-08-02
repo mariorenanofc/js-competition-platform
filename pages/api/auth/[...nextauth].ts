@@ -101,6 +101,7 @@ export default NextAuth({
     // *** MUDANÇA CRUCIAL AQUI: jwt callback para adicionar 'role' ***
     async jwt({ token, user }) {
       // 'user' está disponível apenas na primeira vez que o JWT é criado (após signIn)
+      // ou quando o provedor Google retorna dados do usuário.
       if (user) {
         token.id = user.id; // Copia o ID do usuário para o token
         // Busca a role do usuário no Firestore e adiciona ao token
@@ -117,9 +118,11 @@ export default NextAuth({
       if (token.id) {
         session.user.id = token.id as string;
       } else if (token.sub) {
+        // Fallback para compatibilidade
         session.user.id = token.sub as string;
       }
       if (token.role) {
+        // Acessa a role que adicionamos no jwt callback
         session.user.role = token.role as string;
       }
       return session;
@@ -141,5 +144,5 @@ export default NextAuth({
     signIn: "/login",
   },
   secret: process.env.NEXTAUTH_SECRET,
-  debug: true,
+  debug: true, // Manter o debug ativo por enquanto
 });
