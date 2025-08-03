@@ -3,80 +3,120 @@ import { withAuth } from "next-auth/middleware";
 import { NextResponse } from "next/server";
 
 export default withAuth(
-  function middleware(req) {
+  async function middleware(req) { // Marque a função como async para usar await
     console.log("--- Middleware Executado ---");
     console.log("Caminho da Requisição:", req.nextUrl.pathname);
     console.log("Token de Sessão (req.nextauth.token):", req.nextauth.token ? "Existe" : "Não existe");
+    console.log("Role em middleware:", req.nextauth.token?.role || "Não definida");
 
-    // Cenário 1: Usuário autenticado tenta acessar a página de login.
-    if (req.nextUrl.pathname === "/login" && req.nextauth.token) {
-      console.log("Usuário logado tentando acessar /login. Redirecionando para /dashboard.");
+    const token = req.nextauth.token;
+    const pathname = req.nextUrl.pathname;
+
+    // --- Lógica de Redirecionamento Personalizada ---
+
+    // 1. Redirecionar usuário logado da página inicial e de login para o dashboard
+    if ((pathname === "/" || pathname === "/login") && token) {
+      console.log(`Usuário logado tentando acessar ${pathname}. Redirecionando para /dashboard.`);
       return NextResponse.redirect(new URL("/dashboard", req.url));
     }
 
-    // Cenário 2: Usuário autenticado tenta acessar a página inicial (root '/').
-    if (req.nextUrl.pathname === "/" && req.nextauth.token) {
-      console.log("Usuário logado tentando acessar /. Redirecionando para /dashboard.");
-      return NextResponse.redirect(new URL("/dashboard", req.url));
+    // Define os caminhos que são acessíveis publicamente (mesmo sem login).
+    const publicExactPaths = new Set([
+      "/",
+      "/login",
+      "/leaderboard",
+      "/access-denied",    // Acesso negado também é público
+      "/unauthenticated"   // Página de não autenticado também é pública
+    ]);
+
+    const publicPrefixPaths = [
+      "/api/auth",
+      "/_next",
+      "/favicon.ico",
+      "/vercel.svg",
+      "/next.svg",
+      "/api/leaderboard", // API do leaderboard é pública
+    ];
+
+    // Verifica se a rota atual é estritamente pública
+    let isPublicPath = publicExactPaths.has(pathname) ||
+                       publicPrefixPaths.some(prefix => pathname.startsWith(prefix));
+
+    // 2. Lógica para rotas protegidas
+    if (!isPublicPath) {
+      // Se não é uma rota pública, exige autenticação
+      if (!token) {
+        console.log(`Usuário não autenticado tentando acessar ${pathname}. Redirecionando para /unauthenticated.`);
+        return NextResponse.redirect(new URL("/unauthenticated", req.url));
+      }
+
+      // Se é uma rota /tutor e o usuário não é tutor
+      if (pathname.startsWith("/tutor") && token?.role !== 'tutor') {
+        console.log(`Usuário logado (${token.name}, role: ${token.role}) sem permissão de tutor tentando acessar ${pathname}. Redirecionando para /access-denied.`);
+        return NextResponse.redirect(new URL("/access-denied", req.url));
+      }
+
+      // Se o usuário está logado e é tutor (ou tem a role correta para a rota)
+      // A requisição pode prosseguir para o componente da página.
+      console.log(`Usuário logado e autorizado (${token.name}, role: ${token.role}) para ${pathname}. Permitindo acesso.`);
+      return NextResponse.next();
     }
 
-    console.log("Middleware: Requisição continua.");
+    // Se é uma rota pública e não houve redirecionamento acima
+    console.log("Middleware: Caminho público. Requisição continua.");
     return NextResponse.next();
   },
   {
+    // O 'callbacks.authorized' ainda é necessário, mas a maior parte da lógica
+    // de redirecionamento customizado será na função 'middleware' principal.
+    // 'authorized' ainda pode ser útil para verificações finais ou como fallback.
     callbacks: {
       authorized: ({ token, req }) => {
-        console.log("--- authorized callback Executado ---");
+        // Para simplificar, como a lógica de redirecionamento personalizada está
+        // na função 'middleware' principal, este callback pode ser mais simples
+        // ou mesmo retornar true na maioria dos casos se o middleware já resolveu.
+        // No entanto, é boa prática mantê-lo para a verificação básica de token
+        // para rotas não tratadas especificamente.
+        // Se a rota já foi tratada acima com um redirect, este código não será alcançado.
+        // Se não foi tratada e é privada, apenas verifica se há token.
+        console.log("--- authorized callback (fallback) Executado ---");
         console.log("Caminho em authorized:", req.nextUrl.pathname);
         console.log("Token em authorized:", token ? "Existe" : "Não existe");
 
-        // Define os caminhos que são acessíveis publicamente.
-        // Use um Set para buscas mais eficientes se a lista for muito grande.
-        const publicExactPaths = new Set([
-          "/",          // Página inicial exata
-          "/login",     // Página de login exata
-          // Adicione aqui qualquer outra rota pública EXATA (ex: /about, /contact)
+        // Permite que todas as rotas públicas que não foram redirecionadas sigam
+        const publicExactPathsInAuthorized = new Set([
+          "/",
+          "/login",
+          "/leaderboard",
+          "/access-denied",
+          "/unauthenticated"
         ]);
-
-        // Define os prefixos de caminhos que são públicos (ex: todas as rotas de API do NextAuth.js)
-        const publicPrefixPaths = [
-          "/api/auth",  // Rotas internas do NextAuth.js
-          "/_next",     // Arquivos internos do Next.js (static, image, etc.)
-          "/favicon.ico", // Favicon
-          "/vercel.svg",  // Imagens estáticas
-          "/next.svg",    // Imagens estáticas
+        const publicPrefixPathsInAuthorized = [
+          "/api/auth",
+          "/_next",
+          "/favicon.ico",
+          "/vercel.svg",
+          "/next.svg",
+          "/api/leaderboard",
         ];
 
-        // 1. Verifica se é um caminho público EXATO
-        let isPublicPath = publicExactPaths.has(req.nextUrl.pathname);
+        let isPublicPathCheck = publicExactPathsInAuthorized.has(req.nextUrl.pathname) ||
+                                publicPrefixPathsInAuthorized.some(prefix => req.nextUrl.pathname.startsWith(prefix));
 
-        // 2. Se não for um caminho exato, verifica se começa com um prefixo público
-        if (!isPublicPath) {
-          isPublicPath = publicPrefixPaths.some(prefix => req.nextUrl.pathname.startsWith(prefix));
+        if (isPublicPathCheck) {
+            return true; // É uma rota pública, permite acesso.
         }
 
-        console.log("É caminho público?", isPublicPath);
-
-        if (isPublicPath) {
-          console.log("authorized: Caminho público. Permitindo acesso.");
-          return true;
-        }
-
-        // Para todas as outras rotas (que não são públicas), exige que o token exista (usuário autenticado).
-        const isAuthorized = !!token;
-        console.log("authorized: Token existe?", isAuthorized);
-        console.log("authorized: Retornando:", isAuthorized);
-        return isAuthorized;
+        // Para rotas privadas não tratadas no middleware principal, apenas requer token
+        return !!token;
       },
     },
     pages: {
-      signIn: '/login',
+      signIn: '/login', // Fallback, mas a maioria dos redirecionamentos será personalizada
     },
   }
 );
 
 export const config = {
-  // Este matcher fará com que o middleware seja executado para TODAS as rotas.
-  // A lógica de quem pode acessar é tratada no 'authorized' callback.
-  matcher: ['/:path*'],
+  matcher: ['/:path*'], // Aplica o middleware a todas as rotas
 };
